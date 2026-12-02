@@ -6,6 +6,11 @@ path the competition gate reads.
 
 The program uses only the Python standard library, needs no network,
 and writes exactly one file: the picture itself, byte for byte.
+
+The output file is written world-readable (mode 0644) so the grader,
+which reads it as a different user, can open it: the temporary file
+is chmodded before the rename, and the final file is chmodded again
+after the rename, so no step leaves it unreadable.
 """
 
 import os
@@ -16,6 +21,7 @@ import tempfile
 MAX_SIZE = 1_048_576  # 1 MiB gate limit
 EXPECTED_WIDTH = 1024
 EXPECTED_HEIGHT = 1024
+OUTPUT_MODE = 0o644  # world-readable: the grader reads as another user
 
 
 def validate_png(path: str) -> int:
@@ -41,7 +47,14 @@ def validate_png(path: str) -> int:
 
 
 def copy_atomically(source: str, target: str) -> None:
-    """Copy via a temp file in the target dir, then rename into place."""
+    """Copy via a temp file in the target dir, then rename into place.
+
+    tempfile.mkstemp creates the temp file with mode 0600, which the
+    rename would carry onto the output file and leave the grader
+    unable to read it. So chmod the temp file to 0644 before the
+    rename, and chmod the target again afterwards as a belt-and-braces
+    step in case the platform does not preserve the temp file's mode.
+    """
     out_dir = os.path.dirname(target)
     fd, tmp_path = tempfile.mkstemp(dir=out_dir, prefix=".entry-", suffix=".tmp")
     try:
@@ -51,7 +64,9 @@ def copy_atomically(source: str, target: str) -> None:
                 if not chunk:
                     break
                 dst.write(chunk)
+        os.chmod(tmp_path, OUTPUT_MODE)
         os.replace(tmp_path, target)
+        os.chmod(target, OUTPUT_MODE)
     except BaseException:
         try:
             os.unlink(tmp_path)
